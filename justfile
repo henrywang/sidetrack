@@ -37,6 +37,11 @@ test:
 e2e: build
     uv run --no-project --with playwright==1.66.1 python e2e/run.py
 
+# Install for real and check the systemd service. Only runs in CI
+[linux]
+e2e-login: build
+    ./e2e/login-linux.sh
+
 # Build the programs for every system, ready to share
 release: web (_program "darwin" "arm64" "mac-arm64") (_program "darwin" "amd64" "mac-intel") (_program "linux" "amd64" "linux-amd64") (_program "linux" "arm64" "linux-arm64") (_program "windows" "amd64" "windows-amd64.exe")
 
