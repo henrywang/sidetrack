@@ -6,7 +6,16 @@ Your tasks, issues and sprints in one private app that runs on your own computer
 
 Everything is on the [releases page](https://github.com/henrywang/sidetrack/releases).
 
-**Mac with Apple Silicon** (macOS 14 or newer). Download `sidetrack-mac-app-arm64.zip`, open it, move Sidetrack to your Applications folder and open it there. It sits in the menu bar and also installs the `st` command. Quitting it stops Sidetrack. To update, quit it, replace the app with the new one and open it again.
+**Mac with Apple Silicon** (macOS 14 or newer)
+
+1. Download `sidetrack-mac-app-arm64.zip`.
+2. Open the zip, then drag **Sidetrack** to your **Applications** folder.
+3. Open Sidetrack from Applications. If macOS asks whether you're sure, choose **Open**.
+4. Click the Sidetrack icon in the menu bar and choose **Open Sidetrack**. Your tasks open in the browser.
+
+The first time, it also installs the `st` command and shows a message if your terminal needs a setting to find it. Sidetrack starts when you log in. Quitting it from the menu bar stops it.
+
+To update, quit Sidetrack, replace the app in Applications with the new one and open it. Your tasks stay.
 
 On other computers, download the program and run `install` once, in the folder you downloaded it to.
 
