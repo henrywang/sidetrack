@@ -47,6 +47,11 @@ e2e-login: build
 mac-app: build
     ./mac/build.sh {{ version }}
 
+# Open and quit the Mac app for real. Only runs in CI
+[macos]
+e2e-mac-app: mac-app
+    ./e2e/mac-app.sh
+
 # Build the programs for every system, ready to share
 release: web (_program "darwin" "arm64" "mac-arm64") (_program "darwin" "amd64" "mac-intel") (_program "linux" "amd64" "linux-amd64") (_program "linux" "arm64" "linux-arm64") (_program "windows" "amd64" "windows-amd64.exe")
 

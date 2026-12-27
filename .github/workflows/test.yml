@@ -42,6 +42,9 @@ jobs:
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           timeout 20 sh -c 'until systemctl --user show-environment >/dev/null 2>&1; do sleep 1; done'
           just e2e-login
+      - name: Check the Mac app
+        if: runner.os == 'macOS'
+        run: just e2e-mac-app
       - name: Check that web/dist matches the source
         if: runner.os == 'Linux'
         run: |

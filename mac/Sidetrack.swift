@@ -164,10 +164,12 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let address = NSMenuItem(title: "localhost:\(Sidetrack.port)", action: #selector(copyAddress), keyEquivalent: "")
         address.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy address")
         header.submenu?.items = [address]
+        #if compiler(>=6.4) // Xcode 26 doesn't know this setting
         if #available(macOS 27, *) { // it hides menu images unless asked
             header.preferredImageVisibility = .visible
             address.preferredImageVisibility = .visible
         }
+        #endif
 
         let version = NSMenuItem(title: "Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "")", action: nil, keyEquivalent: "")
         version.isEnabled = false
