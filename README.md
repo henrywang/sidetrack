@@ -4,13 +4,17 @@ Your tasks, issues and sprints in one private app that runs on your own computer
 
 ## Install
 
-Download the program for your computer from the [releases page](https://github.com/henrywang/sidetrack/releases) and run `install` once. The commands below run in the folder you downloaded it to.
+Everything is on the [releases page](https://github.com/henrywang/sidetrack/releases).
 
-**Mac** (Apple Silicon; on an Intel Mac, use `sidetrack-mac-intel`)
+**Mac with Apple Silicon** (macOS 14 or newer). Download `sidetrack-mac-app-arm64.zip`, open it, move Sidetrack to your Applications folder and open it there. It sits in the menu bar and also installs the `st` command. Quitting it stops Sidetrack. To update, quit it, replace the app with the new one and open it again.
+
+On other computers, download the program and run `install` once, in the folder you downloaded it to.
+
+**Mac with Intel**
 
 ```sh
-chmod +x sidetrack-mac-arm64
-./sidetrack-mac-arm64 install
+chmod +x sidetrack-mac-intel
+./sidetrack-mac-intel install
 ```
 
 If macOS says it can't check the app, open **System Settings → Privacy & Security** and choose **Open Anyway**.

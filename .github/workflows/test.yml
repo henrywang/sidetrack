@@ -73,6 +73,7 @@ jobs:
         with: { node-version: 22 }
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - run: just setup
-      - run: just version=${{ github.ref_name }} release
-      - run: gh release create ${{ github.ref_name }} bin/* LICENSE THIRD_PARTY_NOTICES.txt --generate-notes
+      - run: just version="${GITHUB_REF_NAME#v}" release
+      # A draft, because the Mac app is signed on a Mac: just version=... publish adds it.
+      - run: gh release create "$GITHUB_REF_NAME" bin/* LICENSE THIRD_PARTY_NOTICES.txt --draft --verify-tag --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }
