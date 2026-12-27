@@ -59,5 +59,5 @@ jobs:
       - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
       - run: just setup
       - run: just version=${{ github.ref_name }} release
-      - run: gh release create ${{ github.ref_name }} bin/* --generate-notes
+      - run: gh release create ${{ github.ref_name }} bin/* LICENSE THIRD_PARTY_NOTICES.txt --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }

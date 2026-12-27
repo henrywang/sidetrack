@@ -102,4 +102,4 @@ just version=0.2.0 release  # programs for every system
 - `internal/service` starts it at login on each system
 - `web` has the pages. Its built files in `web/dist` are kept in git, so Go alone can build the program.
 
-MIT license.
+MIT license. The fonts and libraries inside Sidetrack have their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
