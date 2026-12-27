@@ -94,6 +94,7 @@ just build    # builds bin/sidetrack
 just run      # builds it and runs it in this terminal
 just test
 just e2e      # uses the whole app in Chrome (needs uv)
+just mac-app  # builds the Mac menu bar app, bin/Sidetrack.app (needs Xcode)
 just version=0.2.0 release  # programs for every system
 ```
 

@@ -42,6 +42,11 @@ e2e: build
 e2e-login: build
     ./e2e/login-linux.sh
 
+# Build the Mac menu bar app in bin/Sidetrack.app
+[macos]
+mac-app: build
+    ./mac/build.sh {{ version }}
+
 # Build the programs for every system, ready to share
 release: web (_program "darwin" "arm64" "mac-arm64") (_program "darwin" "amd64" "mac-intel") (_program "linux" "amd64" "linux-amd64") (_program "linux" "arm64" "linux-arm64") (_program "windows" "amd64" "windows-amd64.exe")
 

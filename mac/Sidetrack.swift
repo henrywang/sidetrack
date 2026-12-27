@@ -1,0 +1,318 @@
+import AppKit
+import ServiceManagement
+import UniformTypeIdentifiers
+
+struct Failure: LocalizedError {
+    let errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
+@discardableResult
+func run(_ program: String, _ arguments: [String], path: String? = nil) throws -> Data {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: program)
+    process.arguments = arguments
+    var environment = ProcessInfo.processInfo.environment
+    environment["SIDETRACK_KEY"] = nil // the menu is the person, never an agent
+    if let path { environment["PATH"] = path }
+    process.environment = environment
+    process.standardInput = FileHandle.nullDevice
+    let output = Pipe(), problems = Pipe()
+    process.standardOutput = output
+    process.standardError = problems
+    try process.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    let text = String(decoding: problems.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+        throw Failure(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+    return data
+}
+
+enum Status {
+    case checking, running, stopped, portTaken
+
+    var text: String {
+        switch self {
+        case .checking: "Checking"
+        case .running: "Running"
+        case .stopped: "Stopped"
+        case .portTaken: "Another app is using port \(Sidetrack.port)"
+        }
+    }
+}
+
+enum Sidetrack {
+    // Tests set these, so they never touch the real server.
+    static let testLabel = ProcessInfo.processInfo.environment["SIDETRACK_TEST_LABEL"]
+    static let port = ProcessInfo.processInfo.environment["SIDETRACK_TEST_PORT"] ?? "4747"
+
+    static let label = testLabel ?? "local.sidetrack"
+    static let service = "gui/\(getuid())/\(label)"
+    static let address = "http://localhost:\(port)"
+    static let bundled = Bundle.main.bundlePath + "/Contents/Helpers/sidetrack"
+    static let loginFile = NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist"
+
+    // Every command can upgrade the database, so use the same copy as the server.
+    static var program: String {
+        let installed = NSHomeDirectory() + "/.local/bin/sidetrack"
+        return testLabel == nil && FileManager.default.isExecutableFile(atPath: installed) ? installed : bundled
+    }
+
+    static func status() async -> Status {
+        var request = URLRequest(url: URL(string: address)!)
+        request.timeoutInterval = 3
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        do {
+            let (page, _) = try await URLSession.shared.data(for: request)
+            return String(decoding: page, as: UTF8.self).contains("<title>Sidetrack</title>") ? .running : .portTaken
+        } catch let error as URLError where error.code == .cannotConnectToHost {
+            return .stopped
+        } catch {
+            return .portTaken
+        }
+    }
+
+    static func needsYou() throws -> Int {
+        let data = try run(program, ["now", "--json"])
+        let groups = try JSONSerialization.jsonObject(with: data) as? [String: [Any]] ?? [:]
+        return (groups["Needs you"]?.count ?? 0) + (groups["Ended sprints"]?.count ?? 0)
+    }
+
+    static func stop() throws {
+        // The server exits cleanly, so launchd leaves it stopped until the next login or Start.
+        try run("/bin/launchctl", ["kill", "SIGTERM", service])
+    }
+
+    static func start() throws {
+        if (try? run("/bin/launchctl", ["print", service])) != nil {
+            try run("/bin/launchctl", ["kickstart", service])
+        } else {
+            try install()
+        }
+    }
+
+    @discardableResult
+    static func install() throws -> String {
+        guard testLabel == nil else { throw Failure("A test never installs Sidetrack.") }
+        return String(decoding: try run(bundled, ["install"], path: terminalPath()), as: UTF8.self)
+    }
+
+    // Apps don't get the PATH that Terminal has. Install needs it to spot another st command.
+    static func terminalPath() -> String? {
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        guard let data = try? run(shell, ["-lic", "/usr/bin/printf '\\nPATH=%s\\n' \"$PATH\""]) else { return nil }
+        let line = String(decoding: data, as: UTF8.self).split(separator: "\n").last { $0.hasPrefix("PATH=") }
+        return line.map { String($0.dropFirst(5)) }
+    }
+
+    static func backup(to file: URL) throws {
+        // st never overwrites a file, but the save window has already asked about that.
+        let fresh = file.deletingLastPathComponent().appendingPathComponent(".sidetrack-\(UUID().uuidString).db")
+        defer { try? FileManager.default.removeItem(at: fresh) }
+        try run(program, ["backup", fresh.path])
+        if FileManager.default.fileExists(atPath: file.path) {
+            _ = try FileManager.default.replaceItemAt(file, withItemAt: fresh)
+        } else {
+            try FileManager.default.moveItem(at: fresh, to: file)
+        }
+    }
+}
+
+@MainActor
+final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let header = NSMenuItem()
+    private let power = NSMenuItem(title: "Stop", action: #selector(togglePower), keyEquivalent: "")
+    private let needs = NSMenuItem(title: "", action: #selector(openNow), keyEquivalent: "")
+    private let open = NSMenuItem(title: "Open Sidetrack", action: #selector(openSidetrack), keyEquivalent: "o")
+    private var status = Status.checking
+    private var refreshing = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem.button?.image = Self.menuBarIcon()
+        statusItem.button?.imagePosition = .imageLeading
+        statusItem.menu = makeMenu()
+        show(.checking, count: 0)
+        startAtLogin()
+        Task {
+            await installIfNew()
+            while true {
+                await refresh()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) { Task { await refresh() } }
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+
+        let icon = NSApp.applicationIconImage.copy() as! NSImage
+        icon.size = NSSize(width: 36, height: 36)
+        header.image = icon
+        header.submenu = NSMenu()
+        header.submenu?.autoenablesItems = false
+        let address = NSMenuItem(title: "localhost:\(Sidetrack.port)", action: #selector(copyAddress), keyEquivalent: "")
+        address.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy address")
+        header.submenu?.items = [address, .separator(), power]
+        if #available(macOS 27, *) { // it hides menu images unless asked
+            header.preferredImageVisibility = .visible
+            address.preferredImageVisibility = .visible
+        }
+
+        let version = NSMenuItem(title: "Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "")", action: nil, keyEquivalent: "")
+        version.isEnabled = false
+
+        menu.items = [
+            header, .separator(),
+            version, .separator(),
+            needs, open, .separator(),
+            NSMenuItem(title: "Back Up…", action: #selector(backUp), keyEquivalent: ""),
+            NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: ""), .separator(),
+            NSMenuItem(title: "Quit Sidetrack", action: #selector(quit), keyEquivalent: "q"),
+        ]
+        for item in menu.items + (header.submenu?.items ?? []) where item.action != nil { item.target = self }
+        return menu
+    }
+
+    private func refresh() async {
+        if refreshing { return }
+        refreshing = true
+        defer { refreshing = false }
+        let now = await Sidetrack.status()
+        let count = now == .running ? await Task.detached { (try? Sidetrack.needsYou()) ?? 0 }.value : 0
+        show(now, count: count)
+    }
+
+    private func show(_ status: Status, count: Int) {
+        self.status = status
+        let color: NSColor = switch status {
+        case .running: .systemGreen
+        case .portTaken: .systemOrange
+        case .checking, .stopped: .systemGray
+        }
+        let title = NSMutableAttributedString(string: "Sidetrack\n", attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold)])
+        title.append(NSAttributedString(string: "● ", attributes: [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: color, .baselineOffset: 1]))
+        title.append(NSAttributedString(string: status.text, attributes: [.font: NSFont.systemFont(ofSize: 12)]))
+        header.attributedTitle = title
+        header.setAccessibilityLabel("Sidetrack, \(status.text)")
+
+        power.title = status == .running ? "Stop" : "Start"
+        power.isEnabled = status == .running || status == .stopped
+        open.isEnabled = status == .running
+        needs.isHidden = count == 0
+        needs.title = count == 1 ? "1 thing needs you" : "\(count) things need you"
+        statusItem.button?.title = count == 0 ? "" : " \(count)"
+        statusItem.button?.appearsDisabled = status == .stopped
+        statusItem.button?.setAccessibilityLabel(count == 0 ? "Sidetrack, \(status.text)" : "Sidetrack, \(needs.title)")
+    }
+
+    private func installIfNew() async {
+        guard Sidetrack.testLabel == nil, !FileManager.default.fileExists(atPath: Sidetrack.loginFile) else { return }
+        do {
+            let message = try await Task.detached { try Sidetrack.install() }.value
+            tell("Sidetrack is ready", message.trimmingCharacters(in: .whitespacesAndNewlines))
+        } catch {
+            tell("Sidetrack couldn't be installed", error.localizedDescription)
+        }
+    }
+
+    // Once only, so turning it off in System Settings lasts. A trial copy outside Applications is left out.
+    private func startAtLogin() {
+        let done = "startsAtLogin"
+        let folders = ["/Applications/", NSHomeDirectory() + "/Applications/"]
+        guard !UserDefaults.standard.bool(forKey: done), folders.contains(where: Bundle.main.bundlePath.hasPrefix) else { return }
+        do {
+            try SMAppService.mainApp.register()
+            UserDefaults.standard.set(true, forKey: done)
+        } catch {
+            NSLog("Sidetrack's menu can't start at login: %@", error.localizedDescription)
+        }
+    }
+
+    @objc private func togglePower() {
+        let stopping = status == .running
+        Task {
+            do {
+                try await Task.detached { stopping ? try Sidetrack.stop() : try Sidetrack.start() }.value
+            } catch {
+                tell(stopping ? "Sidetrack couldn't be stopped" : "Sidetrack couldn't be started", error.localizedDescription)
+            }
+            for _ in 0..<20 {
+                await refresh()
+                if (status == .running) != stopping { break }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    @objc private func backUp() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSSavePanel()
+        panel.message = "This one file holds all your tasks and settings."
+        panel.nameFieldStringValue = "Sidetrack \(Date.now.formatted(.iso8601.year().month().day())).db"
+        panel.allowedContentTypes = [UTType(filenameExtension: "db") ?? .data]
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        Task {
+            do {
+                try await Task.detached { try Sidetrack.backup(to: file) }.value
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+            } catch {
+                tell("The backup wasn't saved", error.localizedDescription)
+            }
+        }
+    }
+
+    private func tell(_ title: String, _ text: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
+    }
+
+    @objc private func copyAddress() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Sidetrack.address, forType: .string)
+    }
+
+    @objc private func openSidetrack() { NSWorkspace.shared.open(URL(string: Sidetrack.address)!) }
+    @objc private func openNow() { NSWorkspace.shared.open(URL(string: Sidetrack.address + "/#/now")!) }
+    @objc private func checkForUpdates() { NSWorkspace.shared.open(URL(string: "https://github.com/henrywang/sidetrack/releases")!) }
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    // The shape from web/public/icon-small.svg, without its background: macOS colors it.
+    private static func menuBarIcon() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            let scale = AffineTransform(m11: 0.2, m12: 0, m21: 0, m22: 0.2, tX: -1.3, tY: 0.2)
+            func at(_ x: Double, _ y: Double) -> NSPoint { NSPoint(x: x, y: y) }
+            let track = NSBezierPath()
+            track.move(to: at(20, 78))
+            track.line(to: at(50, 78))
+            track.curve(to: at(50, 51), controlPoint1: at(76, 78), controlPoint2: at(76, 51))
+            track.curve(to: at(50, 24), controlPoint1: at(24, 51), controlPoint2: at(24, 24))
+            track.line(to: at(62, 24))
+            track.transform(using: scale)
+            track.lineWidth = 2.2
+            track.lineCapStyle = .round
+            track.stroke()
+            let dot = NSBezierPath(ovalIn: NSRect(x: 57, y: 8, width: 32, height: 32))
+            dot.transform(using: scale)
+            dot.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
+MainActor.assumeIsolated {
+    let controller = MenuController()
+    NSApplication.shared.delegate = controller
+    NSApplication.shared.run()
+}
