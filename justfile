@@ -42,7 +42,7 @@ e2e: build
 e2e-login: build
     ./e2e/login-linux.sh
 
-# Build the Mac menu bar app in bin/Sidetrack.app
+# Build the Mac menu bar app in bin/Sidetrack.app. Apple Silicon only
 [macos]
 mac-app: build
     ./mac/build.sh {{ version }}

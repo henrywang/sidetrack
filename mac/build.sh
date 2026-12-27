@@ -1,11 +1,15 @@
 #!/bin/sh
-# Builds the Mac app for this Mac: the menu, with bin/sidetrack inside.
+# Builds the Mac app for Apple Silicon: the menu, with bin/sidetrack inside.
 # Usage: mac/build.sh <version> [app] [certificate]
 set -eu
 cd "$(dirname "$0")/.."
 version="$1"
 app="${2:-bin/Sidetrack.app}"
 certificate="${3:--}"
+if [ "$(uname -m)" != arm64 ]; then
+    echo "The Mac app is only for Apple Silicon. On an Intel Mac, use bin/sidetrack." >&2
+    exit 1
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -24,7 +28,7 @@ for size in 16 32 128 256; do
 done
 iconutil -c icns "$work/Sidetrack.iconset" -o "$app/Contents/Resources/Sidetrack.icns"
 
-swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" mac/Sidetrack.swift -o "$app/Contents/MacOS/Sidetrack"
+swiftc -O -swift-version 5 -target arm64-apple-macos14.0 mac/Sidetrack.swift -o "$app/Contents/MacOS/Sidetrack"
 sign() {
     # Apple Silicon only runs signed programs. "-" signs for this Mac, without a certificate.
     if [ "$certificate" = - ]; then

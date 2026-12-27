@@ -8,9 +8,7 @@ cd "$(dirname "$0")/.."
 version="$1"
 certificate="${MAC_CERTIFICATE:-Developer ID Application}"
 profile=sidetrack
-arch=$(uname -m)
-[ "$arch" = arm64 ] || arch=intel
-zip="bin/sidetrack-mac-app-$arch.zip"
+zip=bin/sidetrack-mac-app-arm64.zip
 app=bin/release/Sidetrack.app # apart from bin/Sidetrack.app, which may be open
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
