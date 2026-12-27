@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 H=tempfile.mkdtemp(prefix="stdata");E={**os.environ,"SIDETRACK_HOME":H};E.pop("SIDETRACK_KEY",None);ROOT=Path(__file__).resolve().parent.parent;B=str(ROOT/"bin"/("sidetrack.exe" if os.name=="nt" else "sidetrack"));(ROOT/"e2e/out").mkdir(exist_ok=True);S=str(ROOT/"e2e/out")+"/"
 def st(*a,key=None):
-    r=subprocess.run([B,*a],env={**E,**({"SIDETRACK_KEY":key} if key else {})},capture_output=True,text=True);return r.stdout+r.stderr
+    r=subprocess.run([B,*a],env={**E,**({"SIDETRACK_KEY":key} if key else {})},capture_output=True,encoding="utf-8");return r.stdout+r.stderr
 n=[0,0]
 def ck(name,c,x=""):
     n[0 if c else 1]+=1
@@ -25,7 +25,7 @@ try:
     def tasks():return json.loads(st("task","list","--json"))
     go("/now");ck("first run","Nothing needs you" in text() and "Type your first task" in text())
     # projects and agents
-    btn("Add a project").click();dlg.get_by_label("Name").fill("my-app");dlg.get_by_label("Folder").fill("/nope");btn("Create project").click();expect(dlg.get_by_role("alert")).to_contain_text("isn't a git repo")
+    btn("Add a project").click();dlg.get_by_label("Name").fill("my-app");dlg.get_by_label("Folder").fill(str(Path(H)/"nope"));btn("Create project").click();expect(dlg.get_by_role("alert")).to_contain_text("isn't a git repo")
     dlg.get_by_label("Folder").fill(repo);btn("Create project").click();expect(g.get_by_role("heading",name="my-app",level=1)).to_be_visible();ck("repo path",repo in text())
     keys={}
     for a in("Codex","Claude Code"):
