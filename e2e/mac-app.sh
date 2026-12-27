@@ -76,17 +76,26 @@ within_30s page_answers || fail "the server doesn't start after the update"
 quit_app
 within_30s page_gone || fail "quitting after an update doesn't stop the server"
 
+# An update takes a split second. Slow it down, so quitting always lands in the middle.
 bin/sidetrack-0.9.0 install
+helper="$PWD/bin/Sidetrack.app/Contents/Helpers/sidetrack"
+real="$PWD/bin/sidetrack-0.10.0"
+updating="$PWD/bin/updating"
+rm -f "$updating"
+mv "$helper" "$real"
+cat > "$helper" <<END
+#!/bin/sh
+if [ "\$1" = install ]; then touch "$updating"; sleep 3; fi
+exec "$real" "\$@"
+END
+chmod +x "$helper"
 open_app
-tries=0
-until pgrep -f 'Helpers/sidetrack install' >/dev/null; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 400 ] || fail "the update never starts"
-    sleep 0.05
-done
+within_30s test -e "$updating" || fail "the update never starts"
 quit_app
 sleep 5
+has_version 0.10.0 || fail "quitting cuts an update short"
 page_gone || fail "quitting during an update leaves the server running"
+mv "$real" "$helper"
 
 bin/sidetrack-0.11.0 install
 within_30s page_answers || fail "the newer server doesn't start"
