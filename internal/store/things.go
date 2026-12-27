@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -74,16 +73,12 @@ func (s *Store) SaveProject(who Actor, id int64, name, repo string) (*Project, e
 	}
 	repo = strings.TrimSpace(repo)
 	if repo != "" {
-		if repo == "~" || strings.HasPrefix(repo, "~/") || strings.HasPrefix(repo, `~\`) {
-			if home, err := os.UserHomeDir(); err == nil {
-				repo = filepath.Join(home, repo[1:])
-			}
-		}
+		repo = expandHome(repo)
 		if !filepath.IsAbs(repo) {
 			return nil, problem("Use the repo's full folder path, or start it with ~/")
 		}
 		repo = filepath.Clean(repo)
-		if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
+		if !isRepo(repo) {
 			return nil, problem("%s isn't a git repo. Check the path, or run git init there first.", repo)
 		}
 	}

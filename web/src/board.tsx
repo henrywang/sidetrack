@@ -1,10 +1,10 @@
-import { useState, type DragEvent } from 'react'
-import { api, type Status, type Task } from './api'
+import { useEffect, useState, type DragEvent } from 'react'
+import { api, type Project, type Repo, type Status, type Task } from './api'
 import { go, Track, useApp } from './app'
 import { FinishSprint } from './manage'
 import { ProjectDialog } from './forms'
 import { QuickAdd } from './quick'
-import { capital, dueText, isAgent, moment, REPEAT, sprintDates, STATUS, whoLine } from './words'
+import { ago, capital, dueText, isAgent, moment, plural, REPEAT, sprintDates, STATUS, whoLine } from './words'
 
 const COLUMNS = Object.keys(STATUS) as Status[]
 
@@ -61,7 +61,7 @@ export function Board() {
       <select aria-label="Who is working on it" value={who} onChange={e => set('who', e.target.value)}><option value="">Anyone</option><option value="you">You</option><option value="agents">Agents</option>{data.agents.map(a => <option key={a.id}>{a.name}</option>)}</select>
       <div className="switch"><button aria-pressed={view === 'board'} onClick={() => set('view', '')}>Board</button><button aria-pressed={view === 'list'} onClick={() => set('view', 'list')}>List</button></div>
     </header>
-    {project?.repo && <p className="path">{project.repo}</p>}
+    {project?.repo && <RepoInfo key={project.id + project.repo} project={project} />}
 
     {sprint && <section className="strip" aria-label="Sprint progress">
       <div><span><b>{sprint.name}</b> <span className="soft">{sprintDates(sprint, data.today)}</span></span>
@@ -87,6 +87,41 @@ export function Board() {
     {dialog === 'finish' && sprint && <FinishSprint sprint={sprint} close={() => setDialog(null)} after={next => set('sprint', next ? String(next) : '')} />}
     {dialog === 'project' && project && <ProjectDialog project={project} close={() => setDialog(null)} />}
   </>
+}
+
+function RepoInfo({ project }: { project: Project }) {
+  const [repo, setRepo] = useState<Repo | null>(null)
+  const [problem, setProblem] = useState('')
+  // Git changes don't show up in Sidetrack's own data, so look again when the person comes back.
+  useEffect(() => {
+    let left = false
+    const read = async () => {
+      if (document.hidden) return
+      try {
+        const r = await api<Repo>('GET', `projects/${project.id}/repo`)
+        if (!left) { setRepo(r); setProblem('') }
+      } catch (x) { if (!left) setProblem((x as Error).message) }
+    }
+    read()
+    addEventListener('focus', read)
+    document.addEventListener('visibilitychange', read)
+    return () => { left = true; removeEventListener('focus', read); document.removeEventListener('visibilitychange', read) }
+  }, [project.id])
+
+  return <section className="git" aria-label="Git repo">
+    <p className="path">{project.repo}</p>
+    {problem ? <p role="alert" className="problem">{problem}</p> : repo && <>
+      <p className="meta"><b>{repo.branch || 'No branch checked out'}</b>
+        <span>{repo.changed ? plural(repo.changed, 'uncommitted file') : 'No uncommitted files'}</span>
+        {repo.branch && !repo.upstream && repo.commits.length > 0 && <span>Not pushed yet</span>}
+        {repo.ahead > 0 && <span>{plural(repo.ahead, 'commit')} to push</span>}
+        {repo.behind > 0 && <span>{plural(repo.behind, 'commit')} to pull</span>}
+        {repo.web && <a className="link" href={repo.web} target="_blank" rel="noreferrer">{repo.web.replace('https://', '')}</a>}</p>
+      {repo.commits.length ? <details><summary>Recent commits</summary>
+        <ul className="rows">{repo.commits.map(c => <li key={c.hash} className="row"><div><b>{c.title}</b><small className="soft">{c.author}, {ago(c.when)}</small></div><code>{c.hash}</code></li>)}</ul>
+      </details> : <p className="soft">No commits yet.</p>}
+    </>}
+  </section>
 }
 
 function Meta({ t }: { t: Task }) {

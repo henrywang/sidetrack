@@ -7,6 +7,11 @@ export interface Task {
 }
 export interface Entry { id: number; author: string; agent: boolean; kind: 'comment' | 'question' | 'event'; text: string; created: string; edited: string; answered: boolean }
 export interface Project { id: number; name: string; slug: string; repo: string }
+export interface Folders { path: string; parent: string; folders: { name: string; path: string; repo: boolean }[] }
+export interface Repo {
+  branch: string; upstream: string; ahead: number; behind: number; changed: number; web: string
+  commits: { hash: string; title: string; author: string; when: string }[]
+}
 export interface Sprint { id: number; name: string; start: string; end: string; finished: boolean }
 export interface Label { id: number; name: string }
 export interface Agent { id: number; name: string; can_finish: boolean; seen: string }

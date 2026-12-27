@@ -39,7 +39,7 @@ export function Logo() {
   </svg>
 }
 
-function RepoIcon() {
+export function RepoIcon() {
   return <svg className="repo" width="14" height="14" viewBox="0 0 14 14" fill="none" role="img" aria-label="git repo">
     <circle cx="3.5" cy="2.8" r="1.6" /><circle cx="3.5" cy="11.2" r="1.6" /><circle cx="10.5" cy="4.6" r="1.6" />
     <path d="M3.5 4.4v5.2M10.5 6.2c0 2.2-3 2.2-6 3.6" />

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api, type Agent, type Label, type Patch, type Project, type Saved, type Task } from './api'
-import { go, useApp } from './app'
+import { api, type Agent, type Folders, type Label, type Patch, type Project, type Saved, type Task } from './api'
+import { go, RepoIcon, useApp } from './app'
 import { capital, current, isAgent, STATUS } from './words'
 
 export function Dialog({ title, close, children, side }: { title: string; close: () => void; children: ReactNode; side?: ReactNode }) {
@@ -103,10 +103,28 @@ export function TaskForm({ task, preset, close }: { task?: Task; preset?: Partia
   </Dialog>
 }
 
+function ChooseRepo({ start, choose }: { start: string; choose: (path: string, name: string) => void }) {
+  const [at, setAt] = useState<Folders | null>(null)
+  const [problem, setProblem] = useState('')
+  const show = async (path: string) => {
+    try { setAt(await api<Folders>('GET', `folders?path=${encodeURIComponent(path)}`)); setProblem('') } catch (x) { setProblem((x as Error).message) }
+  }
+  useEffect(() => { show(start) }, [])
+  return <div className="browse" role="group" aria-label="Choose a git repo">
+    {at && <><header><button type="button" disabled={!at.parent} onClick={() => show(at.parent)}>Up</button><span className="path">{at.path}</span></header>
+      <ul key={at.path}>{at.folders.map(f => <li key={f.path}>
+        <button type="button" onClick={() => f.repo ? choose(f.path, f.name) : show(f.path)}><span className="cut">{f.name}</span>{f.repo ? <><RepoIcon /><small>Choose</small></> : <small className="soft" aria-hidden="true">Open</small>}</button>
+      </li>)}
+      {!at.folders.length && <li className="soft">No folders in here.</li>}</ul></>}
+    <p role="alert" className="problem">{problem}</p>
+  </div>
+}
+
 export function ProjectDialog({ project, close }: { project?: Project; close: () => void }) {
   const { act } = useApp()
   const [name, setName] = useState(project?.name ?? '')
   const [repo, setRepo] = useState(project?.repo ?? '')
+  const [browsing, setBrowsing] = useState(false)
   const [problem, setProblem] = useState('')
   const save = async (e: FormEvent) => {
     e.preventDefault()
@@ -122,7 +140,9 @@ export function ProjectDialog({ project, close }: { project?: Project; close: ()
   }
   return <Dialog title={project ? 'Edit project' : 'New project'} close={close}><form onSubmit={save}>
     <Field label="Name"><input autoFocus value={name} onChange={e => { setName(e.target.value); setProblem('') }} placeholder="my-app" /></Field>
-    <Field label="Folder of its git repo (optional)"><input value={repo} onChange={e => { setRepo(e.target.value); setProblem('') }} placeholder="~/Workspace/my-app" /></Field>
+    <div className="with"><Field label="Folder of its git repo (optional)"><input value={repo} onChange={e => { setRepo(e.target.value); setProblem('') }} placeholder="~/Workspace/my-app" /></Field>
+      <button type="button" aria-expanded={browsing} onClick={() => setBrowsing(!browsing)}>Browse</button></div>
+    {browsing && <ChooseRepo start={repo} choose={(path, folder) => { setRepo(path); if (!name.trim()) setName(folder); setBrowsing(false); setProblem('') }} />}
     <div className="acts"><button className="main">{project ? 'Save changes' : 'Create project'}</button><button type="button" className="plain" onClick={close}>Cancel</button><span role="alert" className="problem">{problem}</span>
       {project && <button type="button" className="plain danger end" onClick={remove}>Delete</button>}</div>
   </form></Dialog>

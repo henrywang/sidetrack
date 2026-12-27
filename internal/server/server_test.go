@@ -3,6 +3,7 @@ package server
 import (
 	"io"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -44,6 +45,9 @@ func TestOnlyOurPageGetsIn(t *testing.T) {
 		{"POST", "localhost:4747", "/api/tasks", h.token, `{`, 400},
 		{"GET", "localhost:4747", "/api/tasks/99", h.token, "", 404},
 		{"GET", "localhost:4747", "/api/tasks/abc", h.token, "", 404},
+		{"GET", "localhost:4747", "/api/folders", "", "", 403},
+		{"GET", "localhost:4747", "/api/folders?path=" + url.QueryEscape(t.TempDir()), h.token, "", 200},
+		{"GET", "localhost:4747", "/api/projects/1/repo", h.token, "", 404},
 		{"GET", "localhost:4747", "/assets/", "", "", 404},
 		{"GET", "localhost:4747", "/../server.go", "", "", 404},
 	} {

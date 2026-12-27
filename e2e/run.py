@@ -14,7 +14,7 @@ n=[0,0]
 def ck(name,c,x=""):
     n[0 if c else 1]+=1
     if not c:print("FAIL",name,str(x)[:300])
-repo=tempfile.mkdtemp(prefix="my-app");subprocess.run(["git","init","-q",repo])
+repo=tempfile.mkdtemp(prefix="my-app");subprocess.run(["git","init","-q","-b","main",repo]);subprocess.run(["git","-C",repo,"-c","user.name=Ann","-c","user.email=ann@example.com","-c","commit.gpgsign=false","commit","-q","--allow-empty","-m","Start the app"]);(Path(repo)/"new.txt").touch()
 srv=subprocess.Popen([B,"serve","--port","4850"],env=E,stdout=subprocess.DEVNULL);time.sleep(1)
 try:
   with sync_playwright() as p:
@@ -26,7 +26,8 @@ try:
     go("/now");ck("first run","Nothing needs you" in text() and "Type your first task" in text())
     # projects and agents
     btn("Add a project").click();dlg.get_by_label("Name").fill("my-app");dlg.get_by_label("Folder").fill(str(Path(H)/"nope"));btn("Create project").click();expect(dlg.get_by_role("alert")).to_contain_text("isn't a git repo")
-    dlg.get_by_label("Folder").fill(repo);btn("Create project").click();expect(g.get_by_role("heading",name="my-app",level=1)).to_be_visible();ck("repo path",repo in text())
+    dlg.get_by_label("Folder").fill(str(Path(repo).parent));btn("Browse").click();expect(dlg.get_by_role("group",name="Choose a git repo").get_by_role("listitem").first).to_be_visible();shot("folders");dlg.get_by_role("group",name="Choose a git repo").get_by_role("button",name=Path(repo).name).click();ck("chosen folder",dlg.get_by_label("Folder").input_value()==repo,dlg.get_by_label("Folder").input_value())
+    btn("Create project").click();expect(g.get_by_role("heading",name="my-app",level=1)).to_be_visible();ck("repo path",repo in text());expect(g.get_by_text("1 uncommitted file")).to_be_visible();ck("branch","main" in text());g.get_by_text("Recent commits").click();expect(g.get_by_text("Start the app")).to_be_visible();shot("repo")
     keys={}
     for a in("Codex","Claude Code"):
         btn("Add an agent").click();dlg.get_by_label("Name").fill(a);btn("Add agent").click();keys[a]=dlg.locator("pre").first.inner_text().split("=")[1].strip();btn("Done").click()

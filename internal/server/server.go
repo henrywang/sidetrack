@@ -214,6 +214,10 @@ func (s *Server) route(r *http.Request) (any, error) {
 	case "DELETE comments/#":
 		return nil, st.DeleteComment(you, id)
 
+	case "GET folders":
+		return store.ListFolders(r.URL.Query().Get("path"))
+	case "GET projects/#/repo":
+		return st.Repo(id)
 	case "POST projects", "PATCH projects/#":
 		return st.SaveProject(you, id, in.Name, in.Repo)
 	case "DELETE projects/#":

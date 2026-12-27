@@ -101,6 +101,14 @@ main { min-width: 0; padding: 24px 36px 60px; }
 .switch button { border: 0; border-radius: 0; background: none; font-weight: 400; }
 .switch button[aria-pressed=true] { background: var(--panel); font-weight: 600; }
 .path { margin: -12px 0 18px; font: 13.5px 'IBM Plex Mono', monospace; color: var(--soft); overflow-wrap: anywhere; }
+.git { margin-bottom: 24px; }
+.git .path { margin-bottom: 6px; }
+.git .meta b { color: var(--ink); }
+.git details { margin-top: 8px; }
+.git summary { width: fit-content; color: var(--rail); font-weight: 500; cursor: pointer; }
+.git .rows { margin-top: 8px; }
+.git .rows > li { padding: 8px 14px; }
+code { font: 13.5px 'IBM Plex Mono', monospace; color: var(--soft); }
 .strip { margin-bottom: 24px; }
 .strip > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 20px; }
 .strip button { min-height: 32px; margin-left: 12px; padding: 0 12px; color: var(--ink); }
@@ -167,6 +175,18 @@ dialog input:not([type=checkbox]), dialog select, dialog textarea, .pick button 
 .field > span { display: block; margin-bottom: 4px; font-size: 14px; color: var(--soft); }
 .field > small { display: block; margin-top: 6px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 14px; }
+.with { display: flex; align-items: flex-end; gap: 8px; }
+.with .field { flex: 1; }
+.browse { padding: 10px; border: 1px solid var(--line); border-radius: 4px; }
+.browse header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.browse header button { flex: none; min-height: 36px; }
+.browse .path { margin: 0; }
+.browse ul { max-height: 260px; overflow-y: auto; }
+.browse li { border-top: 1px solid var(--line); }
+.browse li.soft { padding: 10px; }
+.browse li button { width: 100%; min-height: 40px; padding: 0 10px; border: 0; justify-content: flex-start; gap: 8px; background: none; font-weight: 400; text-align: left; }
+.browse li button:hover { background: var(--bg); }
+.browse li .cut { flex: 1; }
 .pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick button { font-weight: 400; min-height: 40px; }
 .pick button[aria-pressed=true] { border-color: var(--rail); font-weight: 600; }
