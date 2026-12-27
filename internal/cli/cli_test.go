@@ -9,6 +9,7 @@ import (
 
 func TestCommands(t *testing.T) {
 	t.Setenv("SIDETRACK_HOME", t.TempDir())
+	t.Setenv("SIDETRACK_KEY", "") // an agent may be running this test
 	st := func(want int, args ...string) string {
 		t.Helper()
 		var out, errOut bytes.Buffer
