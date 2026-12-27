@@ -20,7 +20,11 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
   e2e:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -32,6 +36,7 @@ jobs:
       - run: just setup
       - run: just e2e
       - name: Check that web/dist matches the source
+        if: runner.os == 'Linux'
         run: |
           git add -N web/dist
           git diff --exit-code --stat -- web/dist || {
@@ -41,7 +46,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-pictures
+          name: e2e-pictures-${{ matrix.os }}
           path: e2e/out
           if-no-files-found: ignore
   release:
