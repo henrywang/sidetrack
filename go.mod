@@ -1,4 +1,4 @@
-module sidetrack
+module github.com/henrywang/sidetrack
 
 go 1.26.0
 
@@ -9,6 +9,3 @@ require (
 	github.com/ncruces/julianday v1.0.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 )
-
-// The official GitHub mirror of the same code.
-replace golang.org/x/sys => github.com/golang/sys v0.51.0

@@ -18,9 +18,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"sidetrack/internal/server"
-	"sidetrack/internal/service"
-	"sidetrack/internal/store"
+	"github.com/henrywang/sidetrack/internal/server"
+	"github.com/henrywang/sidetrack/internal/service"
+	"github.com/henrywang/sidetrack/internal/store"
 )
 
 const help = `Sidetrack: your tasks, on this computer only.

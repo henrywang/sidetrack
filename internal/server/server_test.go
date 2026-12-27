@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"sidetrack/internal/store"
+	"github.com/henrywang/sidetrack/internal/store"
 )
 
 func TestOnlyOurPageGetsIn(t *testing.T) {

@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"sidetrack/internal/store"
-	"sidetrack/web"
+	"github.com/henrywang/sidetrack/internal/store"
+	"github.com/henrywang/sidetrack/web"
 )
 
 type Server struct {

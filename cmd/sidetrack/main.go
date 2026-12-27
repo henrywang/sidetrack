@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"sidetrack/internal/cli"
+	"github.com/henrywang/sidetrack/internal/cli"
 )
 
 // version is set when a release is built.
