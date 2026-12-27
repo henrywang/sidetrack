@@ -31,11 +31,11 @@ func run(_ program: String, _ arguments: [String], path: String? = nil) throws -
 }
 
 enum Status {
-    case checking, running, stopped, portTaken
+    case starting, running, stopped, portTaken
 
     var text: String {
         switch self {
-        case .checking: "Checking"
+        case .starting: "Starting"
         case .running: "Running"
         case .stopped: "Stopped"
         case .portTaken: "Another app is using port \(Sidetrack.port)"
@@ -52,7 +52,8 @@ enum Sidetrack {
     static let service = "gui/\(getuid())/\(label)"
     static let address = "http://localhost:\(port)"
     static let bundled = Bundle.main.bundlePath + "/Contents/Helpers/sidetrack"
-    static let loginFile = NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist"
+    static let loginFile = ProcessInfo.processInfo.environment["SIDETRACK_TEST_FILE"]
+        ?? NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist"
 
     // Every command can upgrade the database, so use the same copy as the server.
     static var program: String {
@@ -80,20 +81,24 @@ enum Sidetrack {
         return (groups["Needs you"]?.count ?? 0) + (groups["Ended sprints"]?.count ?? 0)
     }
 
+    // Unloading also cancels a start that macOS is holding back. The login file stays.
     static func stop() throws {
-        // The server exits cleanly, so launchd leaves it stopped until the next login or Start.
-        try run("/bin/launchctl", ["kill", "SIGTERM", service])
+        try run("/bin/launchctl", ["bootout", service])
     }
 
-    static func start() throws {
+    static func start() async throws {
         if (try? run("/bin/launchctl", ["print", service])) != nil {
             try run("/bin/launchctl", ["kickstart", service])
-        } else {
-            try install()
+            return
         }
+        // Right after a quit, macOS can need a moment to let go of the old copy.
+        for _ in 0..<10 {
+            if (try? run("/bin/launchctl", ["bootstrap", "gui/\(getuid())", loginFile])) != nil { return }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        try run("/bin/launchctl", ["bootstrap", "gui/\(getuid())", loginFile])
     }
 
-    @discardableResult
     static func install() throws -> String {
         guard testLabel == nil else { throw Failure("A test never installs Sidetrack.") }
         return String(decoding: try run(bundled, ["install"], path: terminalPath()), as: UTF8.self)
@@ -124,20 +129,19 @@ enum Sidetrack {
 final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let header = NSMenuItem()
-    private let power = NSMenuItem(title: "Stop", action: #selector(togglePower), keyEquivalent: "")
     private let needs = NSMenuItem(title: "", action: #selector(openNow), keyEquivalent: "")
     private let open = NSMenuItem(title: "Open Sidetrack", action: #selector(openSidetrack), keyEquivalent: "o")
-    private var status = Status.checking
+    private var status = Status.starting
     private var refreshing = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem.button?.image = Self.menuBarIcon()
         statusItem.button?.imagePosition = .imageLeading
         statusItem.menu = makeMenu()
-        show(.checking, count: 0)
+        show(.starting, count: 0)
         startAtLogin()
         Task {
-            await installIfNew()
+            await startServer()
             while true {
                 await refresh()
                 try? await Task.sleep(for: .seconds(15))
@@ -145,7 +149,9 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func menuWillOpen(_ menu: NSMenu) { Task { await refresh() } }
+    func menuWillOpen(_ menu: NSMenu) {
+        if status != .starting { Task { await refresh() } }
+    }
 
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
@@ -159,7 +165,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         header.submenu?.autoenablesItems = false
         let address = NSMenuItem(title: "localhost:\(Sidetrack.port)", action: #selector(copyAddress), keyEquivalent: "")
         address.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy address")
-        header.submenu?.items = [address, .separator(), power]
+        header.submenu?.items = [address]
         if #available(macOS 27, *) { // it hides menu images unless asked
             header.preferredImageVisibility = .visible
             address.preferredImageVisibility = .visible
@@ -194,7 +200,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let color: NSColor = switch status {
         case .running: .systemGreen
         case .portTaken: .systemOrange
-        case .checking, .stopped: .systemGray
+        case .starting, .stopped: .systemGray
         }
         let title = NSMutableAttributedString(string: "Sidetrack\n", attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold)])
         title.append(NSAttributedString(string: "● ", attributes: [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: color, .baselineOffset: 1]))
@@ -202,8 +208,6 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         header.attributedTitle = title
         header.setAccessibilityLabel("Sidetrack, \(status.text)")
 
-        power.title = status == .running ? "Stop" : "Start"
-        power.isEnabled = status == .running || status == .stopped
         open.isEnabled = status == .running
         needs.isHidden = count == 0
         needs.title = count == 1 ? "1 thing needs you" : "\(count) things need you"
@@ -212,14 +216,26 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.setAccessibilityLabel(count == 0 ? "Sidetrack, \(status.text)" : "Sidetrack, \(needs.title)")
     }
 
-    private func installIfNew() async {
-        guard Sidetrack.testLabel == nil, !FileManager.default.fileExists(atPath: Sidetrack.loginFile) else { return }
+    private func startServer() async {
+        let new = Sidetrack.testLabel == nil && !FileManager.default.fileExists(atPath: Sidetrack.loginFile)
         do {
-            let message = try await Task.detached { try Sidetrack.install() }.value
-            tell("Sidetrack is ready", message.trimmingCharacters(in: .whitespacesAndNewlines))
+            if new {
+                let message = try await Task.detached { try Sidetrack.install() }.value
+                tell("Sidetrack is ready", message.trimmingCharacters(in: .whitespacesAndNewlines))
+            } else if await Sidetrack.status() == .stopped {
+                try await Task.detached { try await Sidetrack.start() }.value
+            }
+            for _ in 0..<20 where await Sidetrack.status() == .stopped {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         } catch {
-            tell("Sidetrack couldn't be installed", error.localizedDescription)
+            tell(new ? "Sidetrack couldn't be installed" : "Sidetrack couldn't be started", error.localizedDescription)
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        guard status != .portTaken else { return }
+        do { try Sidetrack.stop() } catch { NSLog("Sidetrack couldn't be stopped: %@", error.localizedDescription) }
     }
 
     // Once only, so turning it off in System Settings lasts. A trial copy outside Applications is left out.
@@ -232,22 +248,6 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(true, forKey: done)
         } catch {
             NSLog("Sidetrack's menu can't start at login: %@", error.localizedDescription)
-        }
-    }
-
-    @objc private func togglePower() {
-        let stopping = status == .running
-        Task {
-            do {
-                try await Task.detached { stopping ? try Sidetrack.stop() : try Sidetrack.start() }.value
-            } catch {
-                tell(stopping ? "Sidetrack couldn't be stopped" : "Sidetrack couldn't be started", error.localizedDescription)
-            }
-            for _ in 0..<20 {
-                await refresh()
-                if (status == .running) != stopping { break }
-                try? await Task.sleep(for: .milliseconds(250))
-            }
         }
     }
 
