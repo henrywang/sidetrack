@@ -1,7 +1,9 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -306,4 +308,32 @@ func TestTwoProgramsAndBackup(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "copy.db")
 	ok(t, s.Backup(file))
 	fails(t, s.Backup(file), "already exists")
+}
+
+func TestFileURI(t *testing.T) {
+	for path, want := range map[string]string{
+		"/home/a b/50%?#/sidetrack.db": "file:///home/a%20b/50%25%3F%23/sidetrack.db",
+		"C:/Users/A B#1/sidetrack.db":  "file:C:/Users/A%20B%231/sidetrack.db",
+	} {
+		if got := fileURI(path); got != want {
+			t.Errorf("fileURI(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+// Outside Windows, C: is an ordinary folder name, so this shows which path the
+// driver really opens.
+func TestDriveLetterReachesTheDriverUnchanged(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("every other test opens a real C: path here")
+	}
+	t.Chdir(t.TempDir())
+	s, err := Open("C:/my data#1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := os.Stat("C:/my data#1/sidetrack.db"); err != nil {
+		t.Fatal(err)
+	}
 }

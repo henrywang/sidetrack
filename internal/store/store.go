@@ -89,11 +89,7 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	path := filepath.ToSlash(filepath.Join(dir, "sidetrack.db"))
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path // C:/... becomes file:///C:/...
-	}
-	dsn := (&url.URL{Scheme: "file", Path: path}).String() +
+	dsn := fileURI(filepath.ToSlash(filepath.Join(dir, "sidetrack.db"))) +
 		"?_txlock=immediate&_pragma=busy_timeout(8000)&_pragma=foreign_keys(1)"
 	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
@@ -106,6 +102,15 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("couldn't open the data in %s: %w", dir, err)
 	}
 	return s, nil
+}
+
+// The usual file:///C:/... fails on Windows: the driver keeps the slash before
+// the drive letter, and Windows rejects /C:/... as a path.
+func fileURI(path string) string {
+	if strings.HasPrefix(path, "/") {
+		return (&url.URL{Scheme: "file", Path: path}).String()
+	}
+	return "file:" + (&url.URL{Path: path}).EscapedPath()
 }
 
 func (s *Store) Close() error { return s.db.Close() }
