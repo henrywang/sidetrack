@@ -168,12 +168,93 @@ enum Sidetrack {
     }
 }
 
+struct Release: Decodable {
+    struct File: Decodable { let name: String; let browser_download_url: URL }
+    let tag_name: String
+    let assets: [File]
+    var version: String { String(tag_name.drop { $0 == "v" }) }
+}
+
+enum Update {
+    static let page = URL(string: "https://github.com/henrywang/sidetrack/releases")!
+    static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+
+    static func latest() async throws -> Release {
+        let request = URLRequest(url: URL(string: "https://api.github.com/repos/henrywang/sidetrack/releases/latest")!, cachePolicy: .reloadIgnoringLocalCacheData)
+        let (data, answer) = try await URLSession.shared.data(for: request)
+        try check(answer)
+        return try JSONDecoder().decode(Release.self, from: data)
+    }
+
+    private static func check(_ answer: URLResponse) throws {
+        guard let code = (answer as? HTTPURLResponse)?.statusCode, code != 200 else { return }
+        throw Failure("GitHub answered with error \(code). Try again later.")
+    }
+
+    // Puts the new app where this one is. The running copy keeps working until it quits.
+    static func install(_ release: Release) async throws {
+        let app = Bundle.main.bundleURL
+        let folder = app.deletingLastPathComponent().path
+        guard !app.path.contains("/AppTranslocation/"), FileManager.default.isWritableFile(atPath: folder) else {
+            throw Failure("Sidetrack can't replace itself here. Move it to your Applications folder, open it there and try again.")
+        }
+        guard let file = release.assets.first(where: { $0.name == "sidetrack-mac-app-arm64.zip" }) else {
+            throw Failure("Version \(release.version) has no Mac app yet. Try again later.")
+        }
+        let team = try ownTeam()
+        let (download, answer) = try await URLSession.shared.download(from: file.browser_download_url)
+        defer { try? FileManager.default.removeItem(at: download) }
+        try check(answer)
+        let work = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        try run("/usr/bin/ditto", ["-x", "-k", download.path, work.path])
+        let new = work.appendingPathComponent("Sidetrack.app")
+        try verify(new, team: team, version: release.version)
+        _ = try FileManager.default.replaceItemAt(app, withItemAt: new)
+    }
+
+    // Only an app from the same developer, checked by Apple, may replace this one.
+    static func verify(_ app: URL, team: String, version: String) throws {
+        let rule = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\" and identifier \"io.github.henrywang.sidetrack\""
+        do {
+            try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R=\(rule)", app.path])
+            try run("/usr/sbin/spctl", ["--assess", "--type", "execute", app.path])
+        } catch {
+            throw Failure("The download isn't signed by Sidetrack's developer, so it wasn't installed.\n\n\(error.localizedDescription)")
+        }
+        let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+        guard info?["CFBundleShortVersionString"] as? String == version else {
+            throw Failure("The download isn't version \(version), so it wasn't installed.")
+        }
+    }
+
+    private static func ownTeam() throws -> String {
+        var code: SecStaticCode?
+        var info: CFDictionary?
+        guard SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &code) == errSecSuccess, let code,
+              SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let team = (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String else {
+            throw Failure("This copy was built on a computer and isn't signed, so it can't update itself. Download the app from the releases page.")
+        }
+        return team
+    }
+
+    // Waits for this copy to quit, so the new one is the only one.
+    static func reopen() throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh", "\(getpid())", Bundle.main.bundlePath]
+        try process.run()
+    }
+}
+
 @MainActor
 final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let header = NSMenuItem()
     private let needs = NSMenuItem(title: "", action: #selector(openNow), keyEquivalent: "")
     private let open = NSMenuItem(title: "Open Sidetrack", action: #selector(openSidetrack), keyEquivalent: "o")
+    private let updates = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
     private var status = Status.starting
     private var refreshing = false
 
@@ -214,7 +295,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #endif
 
-        let version = NSMenuItem(title: "Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "")", action: nil, keyEquivalent: "")
+        let version = NSMenuItem(title: "Version \(Update.current)", action: nil, keyEquivalent: "")
         version.isEnabled = false
 
         menu.items = [
@@ -222,7 +303,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             version, .separator(),
             needs, open, .separator(),
             NSMenuItem(title: "Back Up…", action: #selector(backUp), keyEquivalent: ""),
-            NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: ""), .separator(),
+            updates, .separator(),
             NSMenuItem(title: "Quit Sidetrack", action: #selector(quit), keyEquivalent: "q"),
         ]
         for item in menu.items + (header.submenu?.items ?? []) where item.action != nil { item.target = self }
@@ -334,6 +415,52 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func checkForUpdates() {
+        updates.isEnabled = false
+        updates.title = "Checking for Updates…"
+        Task {
+            await update()
+            updates.title = "Check for Updates…"
+            updates.isEnabled = true
+        }
+    }
+
+    private func update() async {
+        let release: Release
+        do { release = try await Update.latest() } catch {
+            offerPage("Sidetrack couldn't check for updates", error.localizedDescription)
+            return
+        }
+        guard isNewer(release.version, than: Update.current) else {
+            tell("You have the newest version", "Sidetrack \(Update.current)")
+            return
+        }
+        guard ask("Sidetrack \(release.version) is available", "You have \(Update.current). Sidetrack will close and open again. Your tasks stay.", "Update", "Not Now") else { return }
+        updates.title = "Downloading \(release.version)…"
+        do {
+            try await Task.detached { try await Update.install(release) }.value
+            try Update.reopen()
+        } catch {
+            offerPage("Sidetrack wasn't updated", error.localizedDescription)
+            return
+        }
+        NSApp.terminate(nil)
+    }
+
+    private func offerPage(_ title: String, _ text: String) {
+        if ask(title, text, "Open Releases Page", "Close") { NSWorkspace.shared.open(Update.page) }
+    }
+
+    private func ask(_ title: String, _ text: String, _ yes: String, _ no: String) -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.addButton(withTitle: yes)
+        alert.addButton(withTitle: no)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     private func tell(_ title: String, _ text: String) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
@@ -349,7 +476,6 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openSidetrack() { NSWorkspace.shared.open(URL(string: Sidetrack.address)!) }
     @objc private func openNow() { NSWorkspace.shared.open(URL(string: Sidetrack.address + "/#/now")!) }
-    @objc private func checkForUpdates() { NSWorkspace.shared.open(URL(string: "https://github.com/henrywang/sidetrack/releases")!) }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private static func roundIcon() -> NSImage {

@@ -15,7 +15,7 @@ Everything is on the [releases page](https://github.com/henrywang/sidetrack/rele
 
 The first time, it also installs the `st` command and shows a message if your terminal needs a setting to find it. Sidetrack starts when you log in. Quitting it from the menu bar stops it.
 
-To update, quit Sidetrack, replace the app in Applications with the new one and open it. Your tasks stay.
+To update, click the menu bar icon and choose **Check for Updates…**. Sidetrack only goes online when you choose this. Version 0.1.0 can't update itself: quit it, replace the app in Applications with the new one and open it. Your tasks stay.
 
 On other computers, download the program and run `install` once, in the folder you downloaded it to.
 
