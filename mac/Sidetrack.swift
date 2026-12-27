@@ -158,9 +158,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false
 
-        let icon = NSApp.applicationIconImage.copy() as! NSImage
-        icon.size = NSSize(width: 36, height: 36)
-        header.image = icon
+        header.image = Self.roundIcon()
         header.submenu = NSMenu()
         header.submenu?.autoenablesItems = false
         let address = NSMenuItem(title: "localhost:\(Sidetrack.port)", action: #selector(copyAddress), keyEquivalent: "")
@@ -202,9 +200,16 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .portTaken: .systemOrange
         case .starting, .stopped: .systemGray
         }
-        let title = NSMutableAttributedString(string: "Sidetrack\n", attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold)])
-        title.append(NSAttributedString(string: "● ", attributes: [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: color, .baselineOffset: 1]))
-        title.append(NSAttributedString(string: status.text, attributes: [.font: NSFont.systemFont(ofSize: 12)]))
+        let lines = NSMutableParagraphStyle()
+        lines.paragraphSpacing = 2
+        let small = NSFont.systemFont(ofSize: 12)
+        let dot = NSTextAttachment()
+        dot.image = Self.dot(color)
+        dot.bounds = NSRect(x: 0, y: (small.capHeight - 7) / 2, width: 7, height: 7)
+        let title = NSMutableAttributedString(string: "Sidetrack\n", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)])
+        title.append(NSAttributedString(attachment: dot))
+        title.append(NSAttributedString(string: "\u{2002}\(status.text)", attributes: [.font: small, .foregroundColor: NSColor.secondaryLabelColor]))
+        title.addAttribute(.paragraphStyle, value: lines, range: NSRange(location: 0, length: title.length))
         header.attributedTitle = title
         header.setAccessibilityLabel("Sidetrack, \(status.text)")
 
@@ -285,6 +290,24 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openNow() { NSWorkspace.shared.open(URL(string: Sidetrack.address + "/#/now")!) }
     @objc private func checkForUpdates() { NSWorkspace.shared.open(URL(string: "https://github.com/henrywang/sidetrack/releases")!) }
     @objc private func quit() { NSApp.terminate(nil) }
+
+    private static func roundIcon() -> NSImage {
+        // Not applicationIconImage: macOS restyles that one and adds a margin.
+        let icon = NSImage(named: "Sidetrack")!
+        return NSImage(size: NSSize(width: 32, height: 32), flipped: false) { area in
+            NSBezierPath(ovalIn: area).addClip()
+            icon.draw(in: area)
+            return true
+        }
+    }
+
+    private static func dot(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 7, height: 7), flipped: false) { area in
+            color.setFill()
+            NSBezierPath(ovalIn: area).fill()
+            return true
+        }
+    }
 
     // The shape from web/public/icon-small.svg, without its background: macOS colors it.
     private static func menuBarIcon() -> NSImage {
