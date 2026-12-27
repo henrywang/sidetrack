@@ -43,6 +43,17 @@ enum Status {
     }
 }
 
+// Trial builds are called "dev". They never replace anything, but a release replaces them.
+func isNewer(_ version: String, than old: String) -> Bool {
+    func numbers(_ text: String) -> [Int]? {
+        let parts = text.drop { $0 == "v" }.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        return parts.contains(nil) ? nil : parts.compactMap { $0 }
+    }
+    guard let new = numbers(version) else { return false }
+    guard let old = numbers(old) else { return true }
+    return old.lexicographicallyPrecedes(new)
+}
+
 enum Sidetrack {
     // Tests set these, so they never touch the real server.
     static let testLabel = ProcessInfo.processInfo.environment["SIDETRACK_TEST_LABEL"]
@@ -55,10 +66,13 @@ enum Sidetrack {
     static let loginFile = ProcessInfo.processInfo.environment["SIDETRACK_TEST_FILE"]
         ?? NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist"
 
+    static let installed = NSHomeDirectory() + "/.local/bin/sidetrack"
+    private static let installing = NSLock()
+    private static var quitting = false
+
     // Every command can upgrade the database, so use the same copy as the server.
     static var program: String {
-        let installed = NSHomeDirectory() + "/.local/bin/sidetrack"
-        return testLabel == nil && FileManager.default.isExecutableFile(atPath: installed) ? installed : bundled
+        testLabel == nil && FileManager.default.isExecutableFile(atPath: installed) ? installed : bundled
     }
 
     static func status() async -> Status {
@@ -83,6 +97,9 @@ enum Sidetrack {
 
     // Unloading also cancels a start that macOS is holding back. The login file stays.
     static func stop() throws {
+        installing.lock() // an install that's still going would start the server again
+        defer { installing.unlock() }
+        quitting = true
         try run("/bin/launchctl", ["bootout", service])
     }
 
@@ -99,9 +116,35 @@ enum Sidetrack {
         try run("/bin/launchctl", ["bootstrap", "gui/\(getuid())", loginFile])
     }
 
-    static func install() throws -> String {
+    static func install(port: String = port) throws -> String {
         guard testLabel == nil else { throw Failure("A test never installs Sidetrack.") }
-        return String(decoding: try run(bundled, ["install"], path: terminalPath()), as: UTF8.self)
+        let path = terminalPath()
+        installing.lock()
+        defer { installing.unlock() }
+        guard !quitting else { throw Failure("Sidetrack is quitting.") }
+        return String(decoding: try run(bundled, ["install", "--port", port], path: path), as: UTF8.self)
+    }
+
+    // A newer app brings a newer server and st with it.
+    static func update() throws {
+        guard testLabel == nil, FileManager.default.isExecutableFile(atPath: installed),
+              isNewer(try version(of: bundled), than: try version(of: installed)) else { return }
+        _ = try install(port: installedPort())
+    }
+
+    private static func version(of program: String) throws -> String {
+        let words = String(decoding: try run(program, ["version"]), as: UTF8.self).split(separator: " ")
+        guard words.count > 1 else { throw Failure("\(program) doesn't say which version it is.") }
+        return String(words[1])
+    }
+
+    // Installing writes the login file again, so keep the port that was chosen before.
+    private static func installedPort() throws -> String {
+        let data = try Data(contentsOf: URL(fileURLWithPath: loginFile))
+        let file = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        let arguments = file?["ProgramArguments"] as? [String] ?? []
+        guard let flag = arguments.firstIndex(of: "--port"), flag + 1 < arguments.count else { return port }
+        return arguments[flag + 1]
     }
 
     // Apps don't get the PATH that Terminal has. Install needs it to spot another st command.
@@ -224,19 +267,35 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startServer() async {
-        let new = Sidetrack.testLabel == nil && !FileManager.default.fileExists(atPath: Sidetrack.loginFile)
-        do {
-            if new {
+        if Sidetrack.testLabel == nil && !FileManager.default.fileExists(atPath: Sidetrack.loginFile) {
+            do {
                 let message = try await Task.detached { try Sidetrack.install() }.value
                 tell("Sidetrack is ready", message.trimmingCharacters(in: .whitespacesAndNewlines))
-            } else if await Sidetrack.status() == .stopped {
+                await waitForServer()
+            } catch {
+                tell("Sidetrack couldn't be installed", error.localizedDescription)
+            }
+            return
+        }
+        var updateProblem: Error?
+        do { try await Task.detached { try Sidetrack.update() }.value } catch { updateProblem = error }
+        do {
+            // A failed update can leave the server stopped, so this comes before any message.
+            if await Sidetrack.status() == .stopped {
                 try await Task.detached { try await Sidetrack.start() }.value
             }
-            for _ in 0..<20 where await Sidetrack.status() == .stopped {
-                try? await Task.sleep(for: .milliseconds(250))
-            }
+            await waitForServer()
         } catch {
-            tell(new ? "Sidetrack couldn't be installed" : "Sidetrack couldn't be started", error.localizedDescription)
+            tell("Sidetrack couldn't be started", error.localizedDescription)
+        }
+        if let updateProblem {
+            tell("Sidetrack couldn't be updated", updateProblem.localizedDescription)
+        }
+    }
+
+    private func waitForServer() async {
+        for _ in 0..<20 where await Sidetrack.status() == .stopped {
+            try? await Task.sleep(for: .milliseconds(250))
         }
     }
 

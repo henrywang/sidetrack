@@ -47,9 +47,12 @@ e2e-login: build
 mac-app: build
     ./mac/build.sh {{ version }}
 
-# Open and quit the Mac app for real. Only runs in CI
+# Open, quit and update the Mac app for real. Only runs in CI
 [macos]
-e2e-mac-app: mac-app
+e2e-mac-app:
+    just version=0.10.0 mac-app
+    go build -trimpath -ldflags "-s -w -X main.version=0.9.0" -o bin/sidetrack-0.9.0 ./cmd/sidetrack
+    go build -trimpath -ldflags "-s -w -X main.version=0.11.0" -o bin/sidetrack-0.11.0 ./cmd/sidetrack
     ./e2e/mac-app.sh
 
 # Build the programs for every system, ready to share
