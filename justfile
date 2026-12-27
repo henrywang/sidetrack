@@ -1,0 +1,44 @@
+# Run `just` to see these commands.
+
+set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
+
+export CGO_ENABLED := "0"
+
+# Set it for a release: just version=0.2.0 release
+version := "dev"
+
+_default:
+    @just --list --unsorted
+
+# Download the web packages. Run once, and after package changes
+[working-directory: 'web']
+setup:
+    npm ci
+
+# Build the pages and the program for this computer
+build: web
+    go build -trimpath -ldflags "-s -w -X main.version={{ version }}" -o bin/ ./cmd/sidetrack
+
+# Build only the pages
+[working-directory: 'web']
+web:
+    npm run build
+
+# Build and run the app in this terminal
+run *args: build
+    ./bin/sidetrack serve {{ args }}
+
+# Check and test everything
+test:
+    go vet ./...
+    go test ./...
+
+# Build the app and use all of it in Chrome. Needs uv; set CHROME to use another Chromium
+e2e: build
+    uv run --no-project --with playwright==1.66.1 python e2e/run.py
+
+# Build the programs for every system, ready to share
+release: web (_program "darwin" "arm64" "mac-arm64") (_program "darwin" "amd64" "mac-intel") (_program "linux" "amd64" "linux-amd64") (_program "linux" "arm64" "linux-arm64") (_program "windows" "amd64" "windows-amd64.exe")
+
+_program $GOOS $GOARCH name:
+    go build -trimpath -ldflags "-s -w -X main.version={{ version }}" -o bin/sidetrack-{{ name }} ./cmd/sidetrack
