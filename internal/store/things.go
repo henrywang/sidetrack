@@ -170,6 +170,17 @@ func sprints(q querier) ([]Sprint, error) {
 
 var trailingNumber = regexp.MustCompile(`^(.*?)(\d+)$`)
 
+func (s *Store) EndedSprints() ([]Sprint, error) {
+	all, err := s.Sprints()
+	ended := []Sprint{}
+	for _, x := range all {
+		if !x.Finished && x.End < s.Today() {
+			ended = append(ended, x)
+		}
+	}
+	return ended, err
+}
+
 // following suggests the sprint after the last one: next name, next day, same length.
 func (s *Store) following(list []Sprint) Sprint {
 	if len(list) == 0 {

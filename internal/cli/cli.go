@@ -431,6 +431,12 @@ func (x *app) now() error {
 			keep  func(t *store.Task) bool
 		}{"Assigned to you", func(t *store.Task) bool { return strings.EqualFold(t.Assignee, x.who.Name) }})
 	}
+	ended := []store.Sprint{}
+	if !x.who.Agent {
+		if ended, err = x.EndedSprints(); err != nil {
+			return err
+		}
+	}
 	used, out := map[int64]bool{}, map[string][]*store.Task{}
 	for _, g := range groups {
 		out[g.title] = []*store.Task{}
@@ -442,7 +448,18 @@ func (x *app) now() error {
 		}
 	}
 	if x.has("json") {
-		return x.json(out, nil)
+		all := map[string]any{"Ended sprints": ended}
+		for title, list := range out {
+			all[title] = list
+		}
+		return x.json(all, nil)
+	}
+	if len(ended) > 0 {
+		fmt.Fprintln(x.out, "Ended sprints")
+		for _, s := range ended {
+			fmt.Fprintf(x.out, "%s ended on %s. Finish it: st sprint finish %q\n", s.Name, s.End, s.Name)
+		}
+		fmt.Fprintln(x.out)
 	}
 	for _, g := range groups {
 		if list := out[g.title]; len(list) > 0 {
@@ -451,7 +468,7 @@ func (x *app) now() error {
 			fmt.Fprintln(x.out)
 		}
 	}
-	if len(used) == 0 {
+	if len(used) == 0 && len(ended) == 0 {
 		fmt.Fprintln(x.out, "Nothing needs you now. Add a task: st add \"Call dentist tomorrow\"")
 	}
 	return nil

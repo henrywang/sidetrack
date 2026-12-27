@@ -55,6 +55,13 @@ func TestCommands(t *testing.T) {
 	got := st(0)
 	has(got, "Codex asks: Is 30 seconds right?")
 	has(got, "Today")
+	st(0, "sprint", "add", "Old", "--from", "2020-01-01", "--to", "2020-01-14")
+	has(st(0), "Old ended on 2020-01-14")
+	has(st(0, "now", "--json"), `"Ended sprints": [`)
+	st(0, "sprint", "finish", "Old")
+	if strings.Contains(st(0), "Old ended") {
+		t.Fatal("a finished sprint still needs you")
+	}
 	st(0, "task", "done", "2", "Login works on slow connections")
 	got = st(0, "report", "--from", "2020-01-01")
 	has(got, "Done by: Codex")
