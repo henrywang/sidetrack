@@ -1,9 +1,11 @@
 #!/bin/sh
-# Builds bin/Sidetrack.app for this Mac: the menu, with bin/sidetrack inside.
+# Builds the Mac app for this Mac: the menu, with bin/sidetrack inside.
+# Usage: mac/build.sh <version> [app] [certificate]
 set -eu
 cd "$(dirname "$0")/.."
 version="$1"
-app=bin/Sidetrack.app
+app="${2:-bin/Sidetrack.app}"
+certificate="${3:--}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -23,7 +25,15 @@ done
 iconutil -c icns "$work/Sidetrack.iconset" -o "$app/Contents/Resources/Sidetrack.icns"
 
 swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" mac/Sidetrack.swift -o "$app/Contents/MacOS/Sidetrack"
-# Apple Silicon only runs signed programs. "-" signs for this Mac, without a certificate.
-codesign --force --sign - "$app/Contents/Helpers/sidetrack"
-codesign --force --sign - "$app"
+sign() {
+    # Apple Silicon only runs signed programs. "-" signs for this Mac, without a certificate.
+    if [ "$certificate" = - ]; then
+        codesign --force --sign - "$1"
+    else
+        # Apple only notarizes programs with the hardened runtime and a timestamp.
+        codesign --force --options runtime --timestamp --sign "$certificate" "$1"
+    fi
+}
+sign "$app/Contents/Helpers/sidetrack"
+sign "$app"
 echo "Built $app"

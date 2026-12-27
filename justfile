@@ -55,6 +55,11 @@ e2e-mac-app:
     go build -trimpath -ldflags "-s -w -X main.version=0.11.0" -o bin/sidetrack-0.11.0 ./cmd/sidetrack
     ./e2e/mac-app.sh
 
+# Build the Mac app, signed and checked by Apple, ready to share. Set it up first: see mac/release.sh
+[macos]
+mac-release: build
+    ./mac/release.sh {{ version }}
+
 # Build the programs for every system, ready to share
 release: web (_program "darwin" "arm64" "mac-arm64") (_program "darwin" "amd64" "mac-intel") (_program "linux" "amd64" "linux-amd64") (_program "linux" "arm64" "linux-arm64") (_program "windows" "amd64" "windows-amd64.exe")
 
